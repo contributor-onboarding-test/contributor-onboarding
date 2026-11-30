@@ -12,6 +12,29 @@ class SheetError(Exception):
     pass
 
 
+def header_format(sheet_id, column, width=1):
+    """Returns a request that makes header cells bold and vertically centered."""
+    return {
+        "repeatCell": {
+            "range": {
+                "sheetId": sheet_id,
+                "startRowIndex": 0,
+                "endRowIndex": 1,
+                "startColumnIndex": column,
+                "endColumnIndex": column + width,
+            },
+            "cell": {
+                "userEnteredFormat": {
+                    "textFormat": {"bold": True},
+                    "verticalAlignment": "MIDDLE",
+                }
+            },
+            "fields": "userEnteredFormat.textFormat.bold,"
+            "userEnteredFormat.verticalAlignment",
+        }
+    }
+
+
 class Sheet:
     """Reads applications and buffers result writes, sent at once by save()."""
 
@@ -155,10 +178,11 @@ class Sheet:
         ] + self.values
         if values:
             self.worksheet.batch_update(values)
-        if self.dropdowns:
-            self.worksheet.spreadsheet.batch_update(
-                {"requests": [self._dropdown(row) for row in self.dropdowns]}
-            )
+        requests = [
+            header_format(self.worksheet.id, index) for index, _ in self.new_headers
+        ] + [self._dropdown(row) for row in self.dropdowns]
+        if requests:
+            self.worksheet.spreadsheet.batch_update({"requests": requests})
 
     def _dropdown(self, row):
         column = self.columns["decision"]

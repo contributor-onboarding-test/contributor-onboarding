@@ -2,7 +2,7 @@ from gspread.exceptions import WorksheetNotFound
 from gspread.utils import rowcol_to_a1
 
 from . import settings
-from .sheet import SheetError
+from .sheet import SheetError, header_format
 
 
 def open_members(spreadsheet, create):
@@ -19,6 +19,7 @@ def open_members(spreadsheet, create):
     spreadsheet.batch_update(
         {
             "requests": [
+                header_format(worksheet.id, 0, len(settings.MEMBER_COLUMNS)),
                 {
                     "setDataValidation": {
                         "range": {
@@ -29,7 +30,7 @@ def open_members(spreadsheet, create):
                         },
                         "rule": {"condition": {"type": "BOOLEAN"}},
                     }
-                }
+                },
             ]
         }
     )

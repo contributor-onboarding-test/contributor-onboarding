@@ -156,7 +156,15 @@ class TestValidate(unittest.TestCase):
                 "H3": "✅",
             },
         )
-        passed, rejected = worksheet.spreadsheet.requests
+        *headers, passed, rejected = worksheet.spreadsheet.requests
+        self.assertEqual(
+            [header["repeatCell"]["range"]["startColumnIndex"] for header in headers],
+            [10, 11, 12, 13],
+        )
+        self.assertEqual(
+            headers[0]["repeatCell"]["cell"]["userEnteredFormat"],
+            {"textFormat": {"bold": True}, "verticalAlignment": "MIDDLE"},
+        )
         self.assertEqual(rejected["setDataValidation"]["range"]["startRowIndex"], 2)
         rule = passed["setDataValidation"]
         self.assertEqual(
@@ -238,7 +246,10 @@ class TestValidate(unittest.TestCase):
             list(written(worksheet).values()),
             RESULTS,
         )
-        self.assertEqual(worksheet.spreadsheet.requests, [])
+        self.assertEqual(
+            [list(request) for request in worksheet.spreadsheet.requests],
+            [["repeatCell"]] * len(RESULTS),
+        )
 
     def decided(self, *rows):
         header = HEADER + RESULTS
@@ -304,7 +315,11 @@ class TestValidate(unittest.TestCase):
                 + [""] * 6,
             ],
         )
-        (checkbox,) = worksheet.spreadsheet.requests
+        header, checkbox = worksheet.spreadsheet.requests
+        self.assertEqual(
+            header["repeatCell"]["range"]["endColumnIndex"],
+            len(settings.MEMBER_COLUMNS),
+        )
         self.assertEqual(checkbox["setDataValidation"]["range"]["startColumnIndex"], 8)
 
         with self.subTest("a member is added once"):
