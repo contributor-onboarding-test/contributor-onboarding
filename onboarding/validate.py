@@ -2,11 +2,11 @@ import json
 import os
 import sys
 from collections import Counter
-from datetime import date
+from datetime import date, datetime, timezone
 
 import gspread
 
-from . import settings
+from . import lock, settings
 from .checks import run_checks
 from .github import GitHub, InviteError, NotFound, RemovalError, TemporaryError
 from .members import Members, open_members, removal_blocker
@@ -49,6 +49,7 @@ def check_revocations(sheet, members, github, today, counts, dry_run):
         if active:
             members.revoke(github_id, today)
         sheet.set_invite_status(row, settings.REVOKED)
+        sheet.reopen(row)
         revoked.add(row)
         counts["revoked"] += 1
     return revoked
@@ -66,6 +67,7 @@ def invite(sheet, github, row, username, counts):
         return
     sheet.set_email_status(row, settings.PENDING)
     sheet.set_invite_status(row, settings.INVITED)
+    sheet.reopen(row)
     sheet.set_member_dropdown(row)
     counts["invited"] += 1
     counts["emails queued"] += 1
@@ -143,6 +145,9 @@ def run(sheet, github, dry_run=False, today=None):
             counts["to invite"] += 1
         else:
             invite(sheet, github, row, username, counts)
+    for row in sheet.closable():
+        sheet.set_closed(row, today.isoformat())
+        counts["closed"] += 1
     if not dry_run:
         sheet.save()
         members.save(spreadsheet)
@@ -162,9 +167,21 @@ def main():
         token=os.environ.get("GITHUB_TOKEN"),
         membership_token=os.environ.get("MEMBERSHIP_TOKEN"),
     )
+    spreadsheet = open_spreadsheet()
+    if not dry_run and not lock.acquire(spreadsheet, datetime.now(timezone.utc)):
+        print("The cleanup of the Apps Script is running: try again later")
+        return 0
+    try:
+        return report(spreadsheet, github, dry_run)
+    finally:
+        if not dry_run:
+            lock.release(spreadsheet)
+
+
+def report(spreadsheet, github, dry_run):
     # Logs show counts only: the applications contain personal data.
     print("Reading the Sheet")
-    sheet = Sheet(open_spreadsheet().worksheet(settings.WORKSHEET))
+    sheet = Sheet(spreadsheet.worksheet(settings.WORKSHEET))
     print(f"Applications: {max(len(sheet.rows) - 1, 0)}")
     if settings.SKIP_MEMBERSHIP_CHECK:
         print("The membership check is skipped")
@@ -190,13 +207,16 @@ def main():
         f"{revoked}: {counts[revoked]}, "
         f"revocations failed: {counts['revocations failed']}"
     )
+    print(f"closed: {counts['closed']}")
     if dry_run:
         print("Dry run: nothing was written to the Sheet")
     else:
         print(
-            f"Written to the Sheet: {len(sheet.values)} cells, "
+            f"Written to the Sheet: {len(sheet.values) - sheet.lost} cells, "
             f"{len(sheet.dropdowns)} Decision dropdowns"
         )
+        if sheet.lost:
+            print(f"Rows removed during the run, not written: {sheet.lost}")
     return 0
 
 

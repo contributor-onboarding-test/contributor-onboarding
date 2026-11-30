@@ -50,6 +50,8 @@ RESULT_COLUMNS = {
     # Pending until the Apps Script of the Sheet sends the email of the decision
     "email_status": "Email status",
     "invite_status": "Invite status",
+    "id": "ID",
+    "closed": "Closed on",
 }
 INVITED = "Invited"
 JOINED = "Joined"

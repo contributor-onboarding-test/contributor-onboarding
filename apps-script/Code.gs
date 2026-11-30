@@ -10,6 +10,14 @@ const TERMS_COLUMN = "Terms and policies";
 const CONTACT_COLUMN = "Other contact (Optional)";
 // set once the email about the decision is sent
 const EMAIL_STATUS_COLUMN = "Email status";
+const ID_COLUMN = "ID";
+const CLOSED_COLUMN = "Closed on";
+const VIDEO_COLUMNS = [
+  "Introduction video",
+  "Recording of testing your Networking module PR",
+];
+const LOCK_KEY = "onboarding-lock";
+const LOCK_STALE_MS = 60 * 60 * 1000;
 // the options of the Terms question, all of them must be checked
 const TERMS = [
   "I have read and accept the Contributing Guidelines",
@@ -120,6 +128,14 @@ function prepareRow(sheet, header, row, answers) {
     .clearContent()
     .clearDataValidations();
   sheet.getRange(row, getColumn(header, EMAIL_STATUS_COLUMN)).clearContent();
+  setId(sheet, header, row);
+}
+
+function setId(sheet, header, row) {
+  const cell = sheet.getRange(row, getColumn(header, ID_COLUMN));
+  if (!cell.getValue()) {
+    cell.setValue(Utilities.getUuid());
+  }
 }
 
 function onFormSubmit(e) {
@@ -131,16 +147,18 @@ function onFormSubmit(e) {
 }
 
 // Run once by hand from the editor for the rows submitted before the
-// script was added. Rows already pending or validated are left as they are.
+// script was added. Rows already pending or validated only get an ID.
 function processExistingRows() {
   const sheet = SpreadsheetApp.getActive().getSheetByName(SHEET_NAME);
   const header = getHeader(sheet);
   const validation = getColumn(header, "Validation");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
-    if (
-      sheet.getRange(row, 1).getValue() &&
-      !sheet.getRange(row, validation).getValue()
-    ) {
+    if (!sheet.getRange(row, 1).getValue()) {
+      continue;
+    }
+    if (sheet.getRange(row, validation).getValue()) {
+      setId(sheet, header, row);
+    } else {
       prepareRow(sheet, header, row, null);
     }
   }
@@ -303,6 +321,23 @@ function sendQueued(sheet, buildEmail) {
 // Run by a time-driven trigger. Sends the emails queued by the daily
 // workflow (decisions and revocations) and by the weekly review (inactivity).
 function sendPendingEmails() {
+  withScriptLock(sendEmails);
+}
+
+function withScriptLock(task) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5 * 60 * 1000)) {
+    console.log("Another task of the script is running: try again later");
+    return;
+  }
+  try {
+    task();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function sendEmails() {
   const spreadsheet = SpreadsheetApp.getActive();
   sendQueued(spreadsheet.getSheetByName(SHEET_NAME), (value) => {
     if (value("Invite status") === "Revoked") {
@@ -327,4 +362,140 @@ function sendPendingEmails() {
     }
     return null;
   });
+}
+
+function workflowRunning(spreadsheet) {
+  return spreadsheet.getDeveloperMetadata().some((item) => {
+    if (item.getKey() !== LOCK_KEY) {
+      return false;
+    }
+    const [owner, since] = item.getValue().split(" ");
+    return (
+      owner === "workflow" &&
+      Date.now() - new Date(since).getTime() < LOCK_STALE_MS
+    );
+  });
+}
+
+function removeLock(spreadsheet) {
+  spreadsheet
+    .getDeveloperMetadata()
+    .filter((item) => item.getKey() === LOCK_KEY)
+    .forEach((item) => item.remove());
+}
+
+function cleanUp() {
+  withScriptLock(() => {
+    const spreadsheet = SpreadsheetApp.getActive();
+    if (workflowRunning(spreadsheet)) {
+      console.log("The daily workflow is running: cleanup skipped");
+      return;
+    }
+    removeLock(spreadsheet);
+    spreadsheet.addDeveloperMetadata(
+      LOCK_KEY,
+      `cleanup ${new Date().toISOString()}`,
+      SpreadsheetApp.DeveloperMetadataVisibility.DOCUMENT,
+    );
+    try {
+      console.log(
+        JSON.stringify(cleanRows(spreadsheet.getSheetByName(SHEET_NAME))),
+      );
+    } finally {
+      removeLock(spreadsheet);
+    }
+  });
+}
+
+function driveIds(text) {
+  return [...String(text).matchAll(/(?:[?&]id=|\/d\/)([\w-]{10,})/g)].map(
+    (match) => match[1],
+  );
+}
+
+function findResponse(responses, timestamp, email) {
+  const time = new Date(timestamp).getTime();
+  return responses.find(
+    (response) =>
+      Math.abs(response.getTimestamp().getTime() - time) < 2000 &&
+      response
+        .getItemResponses()
+        .some(
+          (answer) =>
+            answer.getItem().getTitle() === "Email" &&
+            String(answer.getResponse()).trim().toLowerCase() ===
+              email.trim().toLowerCase(),
+        ),
+  );
+}
+
+function cleanRows(sheet) {
+  const counts = { rows: 0, uploads: 0, responses: 0, deleted: 0, failed: 0 };
+  if (!sheet || sheet.getLastRow() < 2) {
+    return counts;
+  }
+  const days = Number(getProperty("CLEANUP_DAYS") || 30);
+  const dryRun = getProperty("CLEANUP_DRY_RUN") === "true";
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const header = getHeader(sheet);
+  const column = (title) => getColumn(header, title) - 1;
+  const range = sheet.getRange(
+    2,
+    1,
+    sheet.getLastRow() - 1,
+    sheet.getLastColumn(),
+  );
+  const values = range.getDisplayValues();
+  const raw = range.getValues();
+  const links = range.getRichTextValues();
+  const form = sheet.getFormUrl() ? FormApp.openByUrl(sheet.getFormUrl()) : null;
+  const responses = form ? form.getResponses() : [];
+  const uploads = VIDEO_COLUMNS.map((title) => header.indexOf(title)).filter(
+    (index) => index >= 0,
+  );
+  for (let index = values.length - 1; index >= 0; index--) {
+    const closed = values[index][column(CLOSED_COLUMN)];
+    if (!closed || closed > cutoff) {
+      continue;
+    }
+    const joined = values[index][column("Invite status")] === "Joined";
+    const files = uploads.flatMap((upload) =>
+      driveIds(links[index][upload].getLinkUrl() || values[index][upload]),
+    );
+    const response = findResponse(
+      responses,
+      raw[index][column("Timestamp")],
+      values[index][column("Email")],
+    );
+    if (joined && !files.length && !response) {
+      continue;
+    }
+    counts.rows++;
+    if (dryRun) {
+      continue;
+    }
+    for (const id of files) {
+      try {
+        DriveApp.getFileById(id).setTrashed(true);
+        counts.uploads++;
+      } catch (error) {
+        counts.failed++;
+      }
+    }
+    if (response) {
+      form.deleteResponse(response.getId());
+      counts.responses++;
+    }
+    if (joined) {
+      for (const upload of uploads) {
+        sheet.getRange(index + 2, upload + 1).clearContent();
+      }
+    } else {
+      sheet.deleteRow(index + 2);
+      counts.deleted++;
+    }
+  }
+  return counts;
 }

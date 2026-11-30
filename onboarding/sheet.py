@@ -58,6 +58,8 @@ class Sheet:
             self.columns[key] = index
         self.values = []
         self.dropdowns = []
+        self.lost = 0
+        self.changed = set()
 
     def _find(self, title, required=False):
         matches = [index for index, value in enumerate(self.header) if value == title]
@@ -92,8 +94,14 @@ class Sheet:
             return self.links[(row, index)].strip()
         return values[index].strip() if index < len(values) else ""
 
-    def pending(self):
+    def _ready(self):
+        """Yields the rows with an ID, set by the Apps Script, so writes find them."""
         for row in range(2, len(self.rows) + 1):
+            if self._cell(row, "id"):
+                yield row
+
+    def pending(self):
+        for row in self._ready():
             # Maintainers can type Pending by hand to have a row checked again.
             validation = self._cell(row, "validation").casefold()
             if self._cell(row, "username") and validation in (
@@ -119,7 +127,7 @@ class Sheet:
     def decided(self):
         """Yields (row, accepted, passed, username) for decided rows not emailed yet."""
         _pending, accept, reject = settings.DECISIONS
-        for row in range(2, len(self.rows) + 1):
+        for row in self._ready():
             username = self._cell(row, "username")
             decision = self._cell(row, "decision").casefold()
             if (
@@ -133,7 +141,7 @@ class Sheet:
     def revocations(self):
         """Yields (row, username) for invited or joined rows set to Revoke."""
         revoke = settings.MEMBER_DECISIONS[1].casefold()
-        for row in range(2, len(self.rows) + 1):
+        for row in self._ready():
             if self._cell(row, "decision").casefold() == revoke and self._cell(
                 row, "invite_status"
             ) in (settings.INVITED, settings.JOINED):
@@ -142,16 +150,43 @@ class Sheet:
     def reaccepted(self):
         """Yields (row, username) for revoked rows set back to Accept."""
         accept = settings.MEMBER_DECISIONS[0].casefold()
-        for row in range(2, len(self.rows) + 1):
+        for row in self._ready():
             if (
                 self._cell(row, "decision").casefold() == accept
                 and self._cell(row, "invite_status") == settings.REVOKED
             ):
                 yield row, self._cell(row, "username")
 
+    def closable(self):
+        """Yields the rows that are finished: the Apps Script cleans them up later."""
+        reject = settings.DECISIONS[2].casefold()
+        revoke = settings.MEMBER_DECISIONS[1].casefold()
+        for row in self._ready():
+            if self._cell(row, "closed") or row in self.changed:
+                continue
+            invite_status = self._cell(row, "invite_status")
+            email_status = self._cell(row, "email_status")
+            if (
+                self._cell(row, "decision").casefold() == revoke
+                and invite_status != settings.REVOKED
+            ):
+                continue
+            if (
+                invite_status in (settings.JOINED, settings.EXPIRED)
+                or (
+                    invite_status == settings.REVOKED
+                    and email_status != settings.PENDING
+                )
+                or (
+                    self._cell(row, "decision").casefold() == reject
+                    and email_status == settings.PASSED
+                )
+            ):
+                yield row
+
     def invited(self):
         """Yields the rows invited to the organization who have not joined yet."""
-        for row in range(2, len(self.rows) + 1):
+        for row in self._ready():
             if self._cell(row, "invite_status") == settings.INVITED:
                 yield row, {
                     key: self._cell(row, key) for key in ("username", "name", "email")
@@ -174,35 +209,61 @@ class Sheet:
         for key, value in result.items():
             self._write(row, key, value)
         # A maintainer can still change the decision, including a rejection.
-        self.dropdowns.append((row, settings.DECISIONS))
+        self.dropdowns.append((self._cell(row, "id"), settings.DECISIONS))
 
     def set_member_dropdown(self, row):
-        self.dropdowns.append((row, settings.MEMBER_DECISIONS))
+        self.dropdowns.append((self._cell(row, "id"), settings.MEMBER_DECISIONS))
 
     def set_email_status(self, row, value):
         self._write(row, "email_status", value)
 
     def set_invite_status(self, row, value):
         self._write(row, "invite_status", value)
+        self.changed.add(row)
+
+    def set_closed(self, row, value):
+        self._write(row, "closed", value)
+
+    def reopen(self, row):
+        if self._cell(row, "closed"):
+            self.set_closed(row, "")
 
     def _write(self, row, key, value):
-        self.values.append(
-            {"range": rowcol_to_a1(row, self.columns[key] + 1), "values": [[value]]}
-        )
+        self.values.append((self._cell(row, "id"), key, value))
+
+    def _current_rows(self):
+        """Returns the row of each ID now: the Apps Script can delete rows meanwhile."""
+        ids = self.worksheet.col_values(self.columns["id"] + 1)
+        return {value: row for row, value in enumerate(ids, start=1) if value}
 
     def save(self):
         width = len(self.header) + len(self.new_headers)
         if width > self.worksheet.col_count:
             self.worksheet.add_cols(width - self.worksheet.col_count)
+        rows = self._current_rows() if self.values or self.dropdowns else {}
         values = [
             {"range": rowcol_to_a1(1, index + 1), "values": [[title]]}
             for index, title in self.new_headers
-        ] + self.values
+        ]
+        for id_, key, value in self.values:
+            if id_ not in rows:
+                self.lost += 1
+                continue
+            values.append(
+                {
+                    "range": rowcol_to_a1(rows[id_], self.columns[key] + 1),
+                    "values": [[value]],
+                }
+            )
         if values:
             self.worksheet.batch_update(values)
         requests = [
             header_format(self.worksheet.id, index) for index, _ in self.new_headers
-        ] + [self._dropdown(row, choices) for row, choices in self.dropdowns]
+        ] + [
+            self._dropdown(rows[id_], choices)
+            for id_, choices in self.dropdowns
+            if id_ in rows
+        ]
         if requests:
             self.worksheet.spreadsheet.batch_update({"requests": requests})
 

@@ -23,7 +23,8 @@ HEADER = [
     "Weekly meeting 1",
     "Weekly meeting 2",
 ]
-RESULTS = ["Validation", "Decision", "Email status", "Invite status"]
+RESULTS = ["Validation", "Decision", "Email status", "Invite status", "ID", "Closed on"]
+FULL = HEADER + RESULTS
 
 
 def row(name="Deepanshu Sahu", username="dee077"):
@@ -86,15 +87,27 @@ class FakeWorksheet:
     id = 7
     title = "Form Responses 1"
 
-    def __init__(self, rows, col_count=10, links=None):
+    def __init__(self, rows, col_count=None, links=None, ids=True):
+        """ids gives each row an ID, as the Apps Script does when it is submitted."""
         self.rows = rows
-        self.col_count = col_count
+        if ids and rows and "ID" in rows[0]:
+            index = rows[0].index("ID")
+            for number, values in enumerate(rows[1:], start=2):
+                if any(values):
+                    values.extend([""] * (index + 1 - len(values)))
+                    values[index] = values[index] or f"id-{number}"
+        self.col_count = col_count or max([len(values) for values in rows] + [10])
         self.updates = []
         self.spreadsheet = FakeSpreadsheet(links or {})
 
+    def col_values(self, column):
+        return [
+            values[column - 1] if column <= len(values) else "" for values in self.rows
+        ]
+
     def get_all_values(self, value_render_option=None):
         if value_render_option is None:
-            return self.rows
+            return [list(values) for values in self.rows]
         return [[unformatted(value) for value in row] for row in self.rows]
 
     def add_cols(self, count):
@@ -125,7 +138,7 @@ def written(worksheet):
 class TestValidate(unittest.TestCase):
     def test_results_are_written(self):
         worksheet = FakeWorksheet(
-            [HEADER, row(), row(name="Someone Else"), ["", "", "", ""]]
+            [FULL, row(), row(name="Someone Else"), ["", "", "", ""]]
         )
         counts = run(Sheet(worksheet), FakeGitHub())
         self.assertEqual(
@@ -138,14 +151,9 @@ class TestValidate(unittest.TestCase):
                 "emails queued": 1,
             },
         )
-        self.assertEqual(worksheet.col_count, 14)
         self.assertEqual(
             written(worksheet),
             {
-                "K1": "Validation",
-                "L1": "Decision",
-                "M1": "Email status",
-                "N1": "Invite status",
                 "K2": "✅",
                 "L2": "Pending",
                 "H2": "✅",
@@ -156,15 +164,7 @@ class TestValidate(unittest.TestCase):
                 "H3": "✅",
             },
         )
-        *headers, passed, rejected = worksheet.spreadsheet.requests
-        self.assertEqual(
-            [header["repeatCell"]["range"]["startColumnIndex"] for header in headers],
-            [10, 11, 12, 13],
-        )
-        self.assertEqual(
-            headers[0]["repeatCell"]["cell"]["userEnteredFormat"],
-            {"textFormat": {"bold": True}, "verticalAlignment": "MIDDLE"},
-        )
+        passed, rejected = worksheet.spreadsheet.requests
         self.assertEqual(rejected["setDataValidation"]["range"]["startRowIndex"], 2)
         rule = passed["setDataValidation"]
         self.assertEqual(
@@ -185,8 +185,43 @@ class TestValidate(unittest.TestCase):
             ["Pending", "Accept", "Reject"],
         )
 
+    def test_result_columns_are_added(self):
+        worksheet = FakeWorksheet([HEADER + RESULTS[:4], row() + ["", "", "", ""]])
+        counts = run(Sheet(worksheet), FakeGitHub())
+        self.assertEqual(counts, {})
+        self.assertEqual(worksheet.col_count, 16)
+        self.assertEqual(written(worksheet), {"O1": "ID", "P1": "Closed on"})
+        headers = worksheet.spreadsheet.requests
+        self.assertEqual(
+            [header["repeatCell"]["range"]["startColumnIndex"] for header in headers],
+            [14, 15],
+        )
+        self.assertEqual(
+            headers[0]["repeatCell"]["cell"]["userEnteredFormat"],
+            {"textFormat": {"bold": True}, "verticalAlignment": "MIDDLE"},
+        )
+
+        with self.subTest("a dry run adds no column"):
+            worksheet = FakeWorksheet([HEADER, row()])
+            run(Sheet(worksheet), FakeGitHub(), dry_run=True)
+            self.assertEqual(worksheet.col_count, 10)
+            self.assertEqual(worksheet.updates, [])
+
+    def test_rows_are_written_where_they_are_now(self):
+        worksheet = FakeWorksheet([FULL, row(), row(name="Someone Else")])
+        sheet = Sheet(worksheet)
+        del worksheet.rows[1]
+        counts = run(sheet, FakeGitHub())
+        self.assertEqual(counts["pending"], 2)
+        self.assertEqual(sheet.lost, 3)
+        self.assertEqual(
+            written(worksheet)["K2"],
+            "❌ the Name on your GitHub profile does not match your Full Name",
+        )
+        self.assertNotIn("K3", written(worksheet))
+
     def test_pending_rows_are_validated(self):
-        header = HEADER + RESULTS
+        header = FULL
         worksheet = FakeWorksheet(
             [
                 header,
@@ -194,22 +229,24 @@ class TestValidate(unittest.TestCase):
                 row() + ["✅", "Accept", "✅"],
                 row(name="Someone Else") + ["❌ x", "Reject", "✅"],
             ],
-            col_count=14,
         )
-        counts = run(Sheet(worksheet), FakeGitHub())
-        self.assertEqual(counts, {"pending": 1, "passed": 1})
-        self.assertEqual(written(worksheet), {"K2": "✅", "L2": "Pending", "H2": "✅"})
+        counts = run(Sheet(worksheet), FakeGitHub(), today=date(2026, 11, 30))
+        self.assertEqual(counts, {"pending": 1, "passed": 1, "closed": 1})
+        self.assertEqual(
+            written(worksheet),
+            {"K2": "✅", "L2": "Pending", "H2": "✅", "P4": "2026-11-30"},
+        )
 
     def test_star_column(self):
         with self.subTest("failed star check"):
-            worksheet = FakeWorksheet([HEADER, row()])
+            worksheet = FakeWorksheet([FULL, row()])
             run(Sheet(worksheet), FakeGitHub(stars={}))
             self.assertEqual(written(worksheet)["H2"], "❌")
 
         with self.subTest(
             "the star check does not run for a member"
         ), mock.patch.object(settings, "SKIP_MEMBERSHIP_CHECK", False):
-            worksheet = FakeWorksheet([HEADER, row()])
+            worksheet = FakeWorksheet([FULL, row()])
             run(Sheet(worksheet), FakeGitHub(members={"dee077"}))
             self.assertNotIn("H2", written(worksheet))
 
@@ -223,7 +260,7 @@ class TestValidate(unittest.TestCase):
         ):
             links[(2, index)] = labelled[index]
             labelled[index] = label
-        worksheet = FakeWorksheet([HEADER, labelled], links=links)
+        worksheet = FakeWorksheet([FULL, labelled], links=links)
         counts = run(Sheet(worksheet), FakeGitHub())
         self.assertEqual(counts, {"pending": 1, "passed": 1})
         self.assertEqual(
@@ -239,21 +276,15 @@ class TestValidate(unittest.TestCase):
             def user(self, username):
                 raise TemporaryError("rate limited")
 
-        worksheet = FakeWorksheet([HEADER, row()])
+        worksheet = FakeWorksheet([FULL, row()])
         counts = run(Sheet(worksheet), BrokenGitHub())
         self.assertEqual(counts, {"pending": 1, "retry": 1})
-        self.assertEqual(
-            list(written(worksheet).values()),
-            RESULTS,
-        )
-        self.assertEqual(
-            [list(request) for request in worksheet.spreadsheet.requests],
-            [["repeatCell"]] * len(RESULTS),
-        )
+        self.assertEqual(written(worksheet), {})
+        self.assertEqual(worksheet.spreadsheet.requests, [])
 
     def decided(self, *rows):
-        header = HEADER + RESULTS
-        return FakeWorksheet([header] + [row() + values for values in rows], 14)
+        header = FULL
+        return FakeWorksheet([header] + [row() + values for values in rows])
 
     def test_decisions(self):
         worksheet = self.decided(
@@ -295,12 +326,11 @@ class TestValidate(unittest.TestCase):
     def test_invites_are_followed(self):
         worksheet = FakeWorksheet(
             [
-                HEADER + RESULTS,
+                FULL,
                 row() + ["✅", "Accept", "✅", "Invited"],
                 row(username="gone") + ["✅", "Accept", "✅", "Invited"],
                 row(username="waiting") + ["✅", "Accept", "✅", "Invited"],
             ],
-            col_count=14,
         )
         github = FakeGitHub(members={"dee077"}, pending_invites={"waiting"})
         counts = run(Sheet(worksheet), github, today=date(2026, 11, 26))
@@ -445,6 +475,33 @@ class TestValidate(unittest.TestCase):
                 },
             )
 
+    def test_finished_rows_are_closed(self):
+        worksheet = self.decided(
+            ["✅", "Accept", "✅", "Joined"],
+            ["✅", "Accept", "✅", "Expired"],
+            ["✅", "Revoke", "✅", "Revoked"],
+            ["❌ x", "Reject", "✅", ""],
+            ["❌ x", "Reject", "Pending", ""],
+            ["✅", "Revoke", "✅", "Joined"],
+            ["✅", "Accept", "Pending", "Invited"],
+            ["✅", "Accept", "✅", "Joined", "", "2026-11-01"],
+        )
+        github = FakeGitHub(members={"dee077"}, removal_error=RemovalError("no"))
+        counts = run(Sheet(worksheet), github, today=date(2026, 11, 30))
+        self.assertEqual(counts["closed"], 4)
+        closed = {
+            cell: value for cell, value in written(worksheet).items() if cell[0] == "P"
+        }
+        self.assertEqual(closed, dict.fromkeys(["P2", "P3", "P4", "P5"], "2026-11-30"))
+
+        with self.subTest("accepting a revoked row again reopens it"):
+            worksheet = self.decided(
+                ["✅", "Accept", "✅", "Revoked", "", "2026-11-01"]
+            )
+            run(Sheet(worksheet), FakeGitHub(), today=date(2026, 11, 30))
+            self.assertEqual(written(worksheet)["P2"], "")
+            self.assertEqual(written(worksheet)["N2"], "Invited")
+
     def test_dry_run_does_not_invite(self):
         worksheet = self.decided(["✅", "Accept", ""])
         github = FakeGitHub()
@@ -453,14 +510,13 @@ class TestValidate(unittest.TestCase):
         self.assertEqual(worksheet.updates, [])
 
     def test_dry_run_writes_nothing(self):
-        worksheet = FakeWorksheet([HEADER, row()])
+        worksheet = FakeWorksheet([FULL, row()])
         counts = run(Sheet(worksheet), FakeGitHub(), dry_run=True)
         self.assertEqual(counts, {"pending": 1, "passed": 1})
         self.assertEqual(worksheet.updates, [])
-        self.assertEqual(worksheet.col_count, 10)
 
     def test_meeting_dates_are_read_as_dates(self):
-        worksheet = FakeWorksheet([HEADER, row()[:8] + ["11/5/2026", "not a date"]])
+        worksheet = FakeWorksheet([FULL, row()[:8] + ["11/5/2026", "not a date"]])
         counts = run(Sheet(worksheet), FakeGitHub())
         self.assertEqual(counts["failed meetings"], 1)
         self.assertEqual(

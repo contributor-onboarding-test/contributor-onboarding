@@ -89,6 +89,29 @@ for example every 2 hours, ``sendPendingEmails()`` in the Apps Script
 sends it from the account that owns the script, then sets ``Email status``
 to ✅, or to ❌ with the error.
 
+Cleanup
+-------
+
+The daily workflow sets ``Closed on`` once nothing more happens to an
+application: the rejection email was sent, the applicant joined, the
+invitation expired, or the revocation is done. Selecting ``Accept`` again
+on a revoked row clears it.
+
+``cleanUp()`` in the Apps Script, run daily, cleans up the applications
+closed 30 days earlier: it trashes their uploaded videos and deletes the
+Form's copy of the response. It deletes their row, except for members who
+joined: their row keeps the ``Decision`` dropdown to revoke them, without
+the videos. The ``Members`` tab is never cleaned up. The Script Properties
+``CLEANUP_DAYS`` changes the delay, and ``CLEANUP_DRY_RUN`` set to
+``true`` only logs how many applications would be cleaned up.
+
+Each submission gets an ``ID`` from the Apps Script. The daily workflow
+writes its results to the row with the same ``ID``, which stays right when
+rows are deleted, and skips rows without one. A lock kept in the
+spreadsheet's developer metadata, without a tab, prevents the daily
+workflow and ``cleanUp()`` from running at the same time; a lock older
+than an hour is ignored.
+
 Weekly Inactivity Review
 ------------------------
 
@@ -147,17 +170,24 @@ And these variables:
 Applicants are checked against, and invited to, the organization that owns
 the repository.
 
-The workflows add the ``Validation``, ``Decision``, ``Email status`` and
-``Invite status`` columns after the Form's columns of the ``Form Responses
-1`` tab, and create the ``Members`` tab when the first applicant joins.
-Paste ``apps-script/Code.gs`` into **Extensions > Apps Script**, then:
+The workflows add the ``Validation``, ``Decision``, ``Email status``,
+``Invite status``, ``ID`` and ``Closed on`` columns after the Form's
+columns of the ``Form Responses 1`` tab, and create the ``Members`` tab
+when the first applicant joins. Run the daily workflow once, with "dry
+run" disabled, before the Form is opened, so the columns exist when the
+first application arrives.
+
+Paste ``apps-script/Code.gs`` into **Extensions > Apps Script**, from the
+Google account that owns the Form, then:
 
 - In **Project Settings > Script Properties**, set ``ORGANIZATION`` to the
   GitHub organization, and optionally ``REPLY_TO`` to the reply address of
   the emails.
-- In **Triggers**, add ``onFormSubmit`` (From spreadsheet, On form submit)
-  and ``sendPendingEmails`` (Time-driven, for example every 2 hours).
-- Run ``processExistingRows`` once if the Form already has responses.
+- In **Triggers**, add ``onFormSubmit`` (From spreadsheet, On form
+  submit), ``sendPendingEmails`` (Time-driven, for example every 2 hours)
+  and ``cleanUp`` (Time-driven, daily).
+- Run ``processExistingRows`` once if the Form already has responses: it
+  gives them an ``ID``.
 
 Run the workflows manually with "dry run" enabled first: they check the
 rows without writing to the Sheet, inviting or removing anyone.
