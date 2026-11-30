@@ -161,10 +161,3 @@ def run_checks(github, application):
         "pull_requests": check_pull_requests(github, application),
         "meetings": check_meetings(application),
     }
-
-
-def validate(github, application):
-    """Returns the reasons the application fails; an empty list means it passed."""
-    return [
-        error for errors in run_checks(github, application).values() for error in errors
-    ]

@@ -59,8 +59,8 @@ JOINED = "Joined"
 EXPIRED = "Expired"
 REVOKED = "Revoked"
 
-# Members who joined through the Form, kept after the weekly cleanup removes
-# their application. Dates are written as YYYY-MM-DD text.
+# Members who joined through the Form, followed by the weekly inactivity
+# review. Dates are written as YYYY-MM-DD text.
 MEMBERS_WORKSHEET = os.environ.get("MEMBERS_WORKSHEET", "Members")
 MEMBER_COLUMNS = {
     # the username can change, the ID of the account cannot

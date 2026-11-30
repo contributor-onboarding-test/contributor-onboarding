@@ -3,12 +3,19 @@ from datetime import date
 from unittest import mock
 
 from onboarding import settings
-from onboarding.checks import normalize_name, validate
+from onboarding.checks import normalize_name, run_checks
 from onboarding.github import NotFound, TemporaryError
 
 STARS = [f"openwisp/{repo}" for repo in settings.REQUIRED_STARS] + [
     f"openwisp/extra-{index}" for index in range(14)
 ]
+
+
+def validate(github, application):
+    """Returns the reasons the application fails; an empty list means it passed."""
+    return [
+        error for errors in run_checks(github, application).values() for error in errors
+    ]
 
 
 class FakeGitHub:

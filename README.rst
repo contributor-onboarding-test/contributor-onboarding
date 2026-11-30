@@ -215,7 +215,7 @@ Development
 
     python -m venv .venv
     source .venv/bin/activate
-    pip install -r requirements-test.txt
+    ./install-ci-deps.sh
     ./run-qa-checks
     ./runtests
 

@@ -3,7 +3,6 @@ set -e
 
 openwisp-qa-check \
       --skip-checkmigrations \
-      --skip-checkmakemigrations \
-      --skip-checkcommit
+      --skip-checkmakemigrations
 
 zizmor --offline --persona=auditor .
