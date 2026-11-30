@@ -3,7 +3,7 @@ import sys
 from collections import Counter
 from datetime import date
 
-from . import settings
+from . import safe, settings
 from .activity import last_activity
 from .github import GitHub, NotFound, RemovalError, TemporaryError
 from .members import Members, open_members, removal_blocker
@@ -132,4 +132,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(safe.run(main))

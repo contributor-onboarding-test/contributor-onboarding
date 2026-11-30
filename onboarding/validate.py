@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 
 import gspread
 
-from . import lock, settings
+from . import lock, safe, settings
 from .checks import run_checks
 from .github import GitHub, InviteError, NotFound, RemovalError, TemporaryError
 from .members import Members, open_members, removal_blocker
@@ -221,4 +221,4 @@ def report(spreadsheet, github, dry_run):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(safe.run(main))

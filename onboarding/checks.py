@@ -66,11 +66,11 @@ def check_membership(github, application):
 
 def check_stars(github, application):
     prefix = f"{settings.GITHUB_ORG}/"
-    starred = {
-        name.removeprefix(prefix)
-        for name in github.starred_repos(application["username"])
-        if name.startswith(prefix)
-    }
+    try:
+        names = github.starred_repos(application["username"])
+    except NotFound:
+        return []
+    starred = {name.removeprefix(prefix) for name in names if name.startswith(prefix)}
     if not starred:
         return [
             "no starred OpenWISP repositories are visible: "

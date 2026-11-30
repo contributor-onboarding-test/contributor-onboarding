@@ -51,11 +51,11 @@ class GitHub:
                 timeout=30,
             )
         except requests.RequestException as error:
-            raise TemporaryError(str(error)) from error
+            raise TemporaryError(type(error).__name__) from None
         if response.status_code == 404:
-            raise NotFound(path)
+            raise NotFound()
         if response.status_code in (403, 429) or response.status_code >= 500:
-            raise TemporaryError(f"{path}: HTTP {response.status_code}")
+            raise TemporaryError(f"HTTP {response.status_code}")
         response.raise_for_status()
         return response
 
@@ -76,9 +76,9 @@ class GitHub:
         errors = response.get("errors")
         if errors:
             if all(error.get("type") == "NOT_FOUND" for error in errors):
-                raise NotFound(errors[0].get("message", ""))
+                raise NotFound()
             # GraphQL reports rate limits and timeouts as errors with HTTP 200.
-            raise TemporaryError(errors[0].get("message", "GraphQL error"))
+            raise TemporaryError(errors[0].get("type", "GraphQL error"))
         return response["data"]
 
     def organization_id(self, org):

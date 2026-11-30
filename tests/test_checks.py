@@ -87,6 +87,8 @@ class FakeGitHub:
         return self.readmes.get(username, "")
 
     def starred_repos(self, username):
+        if username not in self.users:
+            raise NotFound()
         return iter(self.stars.get(username, []))
 
     def pull_request(self, owner, repo, number):
