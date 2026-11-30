@@ -5,6 +5,16 @@ from . import settings
 from .sheet import SheetError, header_format
 
 
+def removal_blocker(github, login, membership):
+    """Returns why the member must not be removed automatically, or None."""
+    if membership["role"] == "admin":
+        return "is an owner of the organization"
+    teams = github.teams(settings.MEMBERSHIP_ORG, login)
+    if set(teams) - {settings.TEAM}:
+        return "is in other teams"
+    return None
+
+
 def open_members(spreadsheet, create):
     """Returns the Members tab, or None when it does not exist and create is False."""
     try:
@@ -65,6 +75,31 @@ class Members:
         ids = {self._cell(row, "github_id") for row in range(2, len(self.rows) + 1)}
         index = self.columns["github_id"]
         return ids | {values[index] for values in self.new_rows}
+
+    def row_of(self, github_id):
+        """Returns the row of the member, or None."""
+        for row in range(2, len(self.rows) + 1):
+            if self._cell(row, "github_id") == github_id:
+                return row
+        return None
+
+    def revoke(self, github_id, today):
+        row = self.row_of(github_id)
+        if row is None:
+            return
+        self.set(row, "removed", today.isoformat())
+        self.set(row, "note", "access revoked")
+        if self._cell(row, "email_status") == settings.PENDING:
+            self.set(row, "email_status", "")
+
+    def rejoin(self, github_id, today):
+        """Restarts the review of a member who was removed and joined again."""
+        row = self.row_of(github_id)
+        if row is None or not self._cell(row, "removed"):
+            return
+        self.set(row, "joined", today.isoformat())
+        for key in ("last_activity", "warned", "removed", "note", "email_status"):
+            self.set(row, key, "")
 
     def add(self, member):
         values = [""] * len(self.header)

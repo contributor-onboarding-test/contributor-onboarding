@@ -5,7 +5,7 @@ from unittest import mock
 from gspread.exceptions import WorksheetNotFound
 
 from onboarding import settings
-from onboarding.github import InviteError, TemporaryError
+from onboarding.github import InviteError, RemovalError, TemporaryError
 from onboarding.sheet import Sheet, SheetError
 from onboarding.validate import run
 
@@ -315,7 +315,16 @@ class TestValidate(unittest.TestCase):
                 + [""] * 6,
             ],
         )
-        header, checkbox = worksheet.spreadsheet.requests
+        dropdown, header, checkbox = worksheet.spreadsheet.requests
+        self.assertEqual(
+            [
+                value["userEnteredValue"]
+                for value in dropdown["setDataValidation"]["rule"]["condition"][
+                    "values"
+                ]
+            ],
+            list(settings.MEMBER_DECISIONS),
+        )
         self.assertEqual(
             header["repeatCell"]["range"]["endColumnIndex"],
             len(settings.MEMBER_COLUMNS),
@@ -345,6 +354,97 @@ class TestValidate(unittest.TestCase):
             counts = run(Sheet(worksheet), github, dry_run=True)
             self.assertEqual(counts["joined"], 1)
             self.assertEqual(worksheet.spreadsheet.worksheets, {})
+
+    def revoke(self, invite_status, decision="Revoke", **github):
+        worksheet = self.decided(["✅", decision, "✅", invite_status])
+        member = ["1", "dee077", "Deepanshu Sahu", "d@example.com", "2026-10-01"]
+        self.members = FakeWorksheet([list(settings.MEMBER_COLUMNS.values()), member])
+        worksheet.spreadsheet.worksheets["Members"] = self.members
+        dry_run = github.pop("dry_run", False)
+        self.github = FakeGitHub(**github)
+        counts = run(
+            Sheet(worksheet), self.github, dry_run=dry_run, today=date(2026, 11, 30)
+        )
+        return counts, written(worksheet)
+
+    def test_revocations(self):
+        with self.subTest("a member is removed"):
+            counts, cells = self.revoke("Joined", members={"dee077"})
+            self.assertEqual(counts, {"revoked": 1, "emails queued": 1})
+            self.assertEqual(cells, {"M2": "Pending", "N2": "Revoked"})
+            self.assertEqual(self.github.removed, [(settings.MEMBERSHIP_ORG, "dee077")])
+            self.assertEqual(
+                written(self.members), {"H2": "2026-11-30", "J2": "access revoked"}
+            )
+
+        with self.subTest("a pending invitation is cancelled"):
+            counts, cells = self.revoke("Invited", pending_invites={"dee077"})
+            self.assertEqual(counts, {"revoked": 1, "emails queued": 1})
+            self.assertEqual(cells, {"M2": "Pending", "N2": "Revoked"})
+            self.assertEqual(self.github.removed, [(settings.MEMBERSHIP_ORG, "dee077")])
+            self.assertEqual(written(self.members), {})
+
+        with self.subTest("no email when the member already left"):
+            counts, cells = self.revoke("Joined")
+            self.assertEqual(counts, {"revoked": 1})
+            self.assertEqual(cells, {"N2": "Revoked"})
+            self.assertEqual(self.github.removed, [])
+
+        with self.subTest("an owner is left to a maintainer"):
+            counts, cells = self.revoke("Joined", members={"dee077"}, owners={"dee077"})
+            self.assertEqual(counts, {"revocations failed": 1})
+            self.assertEqual(
+                cells, {"M2": "❌ cannot revoke: is an owner of the organization"}
+            )
+            self.assertEqual(self.github.removed, [])
+
+        with self.subTest("GitHub refuses the removal"):
+            counts, cells = self.revoke(
+                "Joined",
+                members={"dee077"},
+                removal_error=RemovalError("GitHub refused the removal (HTTP 403)"),
+            )
+            self.assertEqual(counts, {"revocations failed": 1})
+            self.assertEqual(cells, {"M2": "❌ GitHub refused the removal (HTTP 403)"})
+
+        with self.subTest("a dry run removes no one"):
+            counts, cells = self.revoke("Joined", members={"dee077"}, dry_run=True)
+            self.assertEqual(counts, {"to revoke": 1})
+            self.assertEqual(self.github.removed, [])
+            self.assertEqual(cells, {})
+
+    def test_revoked_applicant_accepted_again(self):
+        counts, cells = self.revoke("Revoked", decision="Accept")
+        self.assertEqual(counts, {"invited": 1, "emails queued": 1})
+        self.assertEqual(cells, {"M2": "Pending", "N2": "Invited"})
+        self.assertEqual(
+            self.github.invited, [(settings.MEMBERSHIP_ORG, settings.TEAM, "dee077")]
+        )
+
+        with self.subTest("the review restarts when they join again"):
+            removed = ["", "", "2026-11-30", "", "access revoked", "✅"]
+            worksheet = self.decided(["✅", "Accept", "✅", "Invited"])
+            member = ["1", "dee077", "Deepanshu Sahu", "d@example.com", "2026-10-01"]
+            members = FakeWorksheet(
+                [list(settings.MEMBER_COLUMNS.values()), member + removed]
+            )
+            worksheet.spreadsheet.worksheets["Members"] = members
+            run(
+                Sheet(worksheet),
+                FakeGitHub(members={"dee077"}),
+                today=date(2026, 12, 7),
+            )
+            self.assertEqual(
+                written(members),
+                {
+                    "E2": "2026-12-07",
+                    "F2": "",
+                    "G2": "",
+                    "H2": "",
+                    "J2": "",
+                    "K2": "",
+                },
+            )
 
     def test_dry_run_does_not_invite(self):
         worksheet = self.decided(["✅", "Accept", ""])

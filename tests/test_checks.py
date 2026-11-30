@@ -71,6 +71,7 @@ class FakeGitHub:
             raise self.removal_error
         self.removed.append((org, username))
         self.members.discard(username)
+        self.pending_invites.discard(username)
 
     def invite(self, org, team, username):
         if self.invite_error:

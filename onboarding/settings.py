@@ -55,6 +55,7 @@ INVITED = "Invited"
 JOINED = "Joined"
 # GitHub drops an invitation once it expires after 7 days, or is declined.
 EXPIRED = "Expired"
+REVOKED = "Revoked"
 
 # Members who joined through the Form, kept after the weekly cleanup removes
 # their application. Dates are written as YYYY-MM-DD text.
@@ -86,3 +87,4 @@ PASSED = "✅"
 FAILED = "❌"
 # the first one is the default of the dropdown
 DECISIONS = ("Pending", "Accept", "Reject")
+MEMBER_DECISIONS = ("Accept", "Revoke")

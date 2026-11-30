@@ -130,6 +130,25 @@ class Sheet:
                 passed = self._cell(row, "validation") == settings.PASSED
                 yield row, decision == accept.casefold(), passed, username
 
+    def revocations(self):
+        """Yields (row, username) for invited or joined rows set to Revoke."""
+        revoke = settings.MEMBER_DECISIONS[1].casefold()
+        for row in range(2, len(self.rows) + 1):
+            if self._cell(row, "decision").casefold() == revoke and self._cell(
+                row, "invite_status"
+            ) in (settings.INVITED, settings.JOINED):
+                yield row, self._cell(row, "username")
+
+    def reaccepted(self):
+        """Yields (row, username) for revoked rows set back to Accept."""
+        accept = settings.MEMBER_DECISIONS[0].casefold()
+        for row in range(2, len(self.rows) + 1):
+            if (
+                self._cell(row, "decision").casefold() == accept
+                and self._cell(row, "invite_status") == settings.REVOKED
+            ):
+                yield row, self._cell(row, "username")
+
     def invited(self):
         """Yields the rows invited to the organization who have not joined yet."""
         for row in range(2, len(self.rows) + 1):
@@ -155,7 +174,10 @@ class Sheet:
         for key, value in result.items():
             self._write(row, key, value)
         # A maintainer can still change the decision, including a rejection.
-        self.dropdowns.append(row)
+        self.dropdowns.append((row, settings.DECISIONS))
+
+    def set_member_dropdown(self, row):
+        self.dropdowns.append((row, settings.MEMBER_DECISIONS))
 
     def set_email_status(self, row, value):
         self._write(row, "email_status", value)
@@ -180,11 +202,11 @@ class Sheet:
             self.worksheet.batch_update(values)
         requests = [
             header_format(self.worksheet.id, index) for index, _ in self.new_headers
-        ] + [self._dropdown(row) for row in self.dropdowns]
+        ] + [self._dropdown(row, choices) for row, choices in self.dropdowns]
         if requests:
             self.worksheet.spreadsheet.batch_update({"requests": requests})
 
-    def _dropdown(self, row):
+    def _dropdown(self, row, choices):
         column = self.columns["decision"]
         return {
             "setDataValidation": {
@@ -198,9 +220,7 @@ class Sheet:
                 "rule": {
                     "condition": {
                         "type": "ONE_OF_LIST",
-                        "values": [
-                            {"userEnteredValue": value} for value in settings.DECISIONS
-                        ],
+                        "values": [{"userEnteredValue": value} for value in choices],
                     },
                     "strict": True,
                     "showCustomUi": True,

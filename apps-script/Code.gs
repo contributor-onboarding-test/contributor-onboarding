@@ -241,6 +241,23 @@ function removalEmail(name, username, lastActivity) {
   };
 }
 
+function revocationEmail(name, username) {
+  return {
+    subject: "Your OpenWISP membership has ended",
+    body: [
+      `Hi ${name},`,
+      "",
+      "A maintainer has revoked the access of your GitHub account " +
+        `${username} to the ${organization()} organization, including any ` +
+        "pending invitation.",
+      "",
+      "If you think this is a mistake, please contact the maintainers.",
+      "",
+      "The OpenWISP team",
+    ].join("\n"),
+  };
+}
+
 // Sends the email of each row whose Email status is Pending, then marks it as
 // sent, or as failed with the error. buildEmail returns null for a row
 // without an email to send.
@@ -284,10 +301,13 @@ function sendQueued(sheet, buildEmail) {
 }
 
 // Run by a time-driven trigger. Sends the emails queued by the daily
-// workflow (decisions) and by the weekly review (inactivity).
+// workflow (decisions and revocations) and by the weekly review (inactivity).
 function sendPendingEmails() {
   const spreadsheet = SpreadsheetApp.getActive();
   sendQueued(spreadsheet.getSheetByName(SHEET_NAME), (value) => {
+    if (value("Invite status") === "Revoked") {
+      return revocationEmail(value("Full Name"), value("Github Username"));
+    }
     const decision = value("Decision").toLowerCase();
     if (decision === "accept") {
       return welcomeEmail(value("Full Name"), value("Github Username"));

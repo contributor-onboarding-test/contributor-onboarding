@@ -6,7 +6,7 @@ from datetime import date
 from . import settings
 from .activity import last_activity
 from .github import GitHub, NotFound, RemovalError, TemporaryError
-from .members import Members, open_members
+from .members import Members, open_members, removal_blocker
 from .validate import open_spreadsheet
 
 OUTCOMES = (
@@ -18,16 +18,6 @@ OUTCOMES = (
     "needs review",
     "left",
 )
-
-
-def removal_blocker(github, login, membership):
-    """Returns why the member must not be removed automatically, or None."""
-    if membership["role"] == "admin":
-        return "is an owner of the organization"
-    teams = github.teams(settings.MEMBERSHIP_ORG, login)
-    if set(teams) - {settings.TEAM}:
-        return "is in other teams"
-    return None
 
 
 def review(github, org_id, member, today, remove):

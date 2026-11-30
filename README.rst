@@ -74,6 +74,16 @@ sets it to ``Joined``, and adds the member to the ``Members`` tab, or to
 ``Expired`` once GitHub drops the invitation, after 7 days or when it is
 declined. An applicant whose invitation expired must apply again.
 
+Once an applicant is invited, the ``Decision`` dropdown offers ``Accept``
+and ``Revoke``. On its next run after a maintainer selects ``Revoke``, the
+workflow cancels the invitation or removes the member from the
+organization, sets ``Invite status`` to ``Revoked``, marks the member as
+removed in the ``Members`` tab and queues the revocation email. Owners and
+members of other teams are not removed: ``Email status`` explains why, so
+a maintainer can handle them. Selecting ``Accept`` again on a revoked row
+invites the applicant again and queues the welcome email; when they join,
+the weekly review counts their activity from that day.
+
 A queued email has ``Email status`` ``Pending``. On a time-driven trigger,
 for example every 2 hours, ``sendPendingEmails()`` in the Apps Script
 sends it from the account that owns the script, then sets ``Email status``
