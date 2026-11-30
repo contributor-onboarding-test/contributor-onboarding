@@ -152,8 +152,9 @@ function processExistingRows() {
   const sheet = SpreadsheetApp.getActive().getSheetByName(SHEET_NAME);
   const header = getHeader(sheet);
   const validation = getColumn(header, "Validation");
+  const timestamp = getColumn(header, "Timestamp");
   for (let row = 2; row <= sheet.getLastRow(); row++) {
-    if (!sheet.getRange(row, 1).getValue()) {
+    if (!sheet.getRange(row, timestamp).getValue()) {
       continue;
     }
     if (sheet.getRange(row, validation).getValue()) {
