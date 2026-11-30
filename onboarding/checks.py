@@ -67,7 +67,7 @@ def check_membership(github, application):
 def check_stars(github, application):
     prefix = f"{settings.GITHUB_ORG}/"
     try:
-        names = github.starred_repos(application["username"])
+        names = list(github.starred_repos(application["username"]))
     except NotFound:
         return []
     starred = {name.removeprefix(prefix) for name in names if name.startswith(prefix)}
