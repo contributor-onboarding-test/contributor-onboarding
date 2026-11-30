@@ -70,13 +70,13 @@ MEMBER_COLUMNS = {
     "last_activity": "Last activity",
     "warned": "Warned on",
     "removed": "Removed on",
-    "exempt": "Exempt",
     "note": "Note",
     # Pending until the Apps Script sends the warning or the removal email
     "email_status": "Email status",
 }
 # the inactivity policy of the issue, in days
 WARN_AFTER = 30
+WARN_AGAIN_AFTER = 60
 REMOVE_AFTER = 90
 REMOVE_AFTER_WARNING = 30
 # Removals stay a dry run until the results have been reviewed.

@@ -25,24 +25,8 @@ def open_members(spreadsheet, create):
     worksheet = spreadsheet.add_worksheet(
         settings.MEMBERS_WORKSHEET, rows=100, cols=len(settings.MEMBER_COLUMNS)
     )
-    column = list(settings.MEMBER_COLUMNS).index("exempt")
     spreadsheet.batch_update(
-        {
-            "requests": [
-                header_format(worksheet.id, 0, len(settings.MEMBER_COLUMNS)),
-                {
-                    "setDataValidation": {
-                        "range": {
-                            "sheetId": worksheet.id,
-                            "startRowIndex": 1,
-                            "startColumnIndex": column,
-                            "endColumnIndex": column + 1,
-                        },
-                        "rule": {"condition": {"type": "BOOLEAN"}},
-                    }
-                },
-            ]
-        }
+        {"requests": [header_format(worksheet.id, 0, len(settings.MEMBER_COLUMNS))]}
     )
     return worksheet
 
@@ -114,13 +98,10 @@ class Members:
                 yield row, {key: self._cell(row, key) for key in self.columns}
 
     def _next_row(self):
-        exempt = self.columns["exempt"]
         used = [
             number
             for number, values in enumerate(self.rows, 1)
-            if any(
-                value.strip() for index, value in enumerate(values) if index != exempt
-            )
+            if any(value.strip() for value in values)
         ]
         return max(used, default=1) + 1
 

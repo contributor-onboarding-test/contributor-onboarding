@@ -312,10 +312,10 @@ class TestValidate(unittest.TestCase):
             [
                 list(settings.MEMBER_COLUMNS.values()),
                 ["1", "dee077", "Deepanshu Sahu", "d@example.com", "2026-11-26"]
-                + [""] * 6,
+                + [""] * 5,
             ],
         )
-        dropdown, header, checkbox = worksheet.spreadsheet.requests
+        dropdown, header = worksheet.spreadsheet.requests
         self.assertEqual(
             [
                 value["userEnteredValue"]
@@ -329,7 +329,6 @@ class TestValidate(unittest.TestCase):
             header["repeatCell"]["range"]["endColumnIndex"],
             len(settings.MEMBER_COLUMNS),
         )
-        self.assertEqual(checkbox["setDataValidation"]["range"]["startColumnIndex"], 8)
 
         with self.subTest("a member is added once"):
             worksheet.rows[1][-1] = "Invited"
@@ -337,16 +336,16 @@ class TestValidate(unittest.TestCase):
             self.assertEqual(len(members.rows), 2)
 
         with self.subTest("a member is written below the last member"):
-            exempt = [""] * 8 + ["FALSE"]
+            empty = [""] * len(settings.MEMBER_COLUMNS)
             members.rows = [
                 list(settings.MEMBER_COLUMNS.values()),
-                ["2", "other"] + [""] * 6 + ["FALSE"],
-                *([exempt] * 98),
+                ["2", "other"] + empty[2:],
+                *([empty] * 98),
             ]
             worksheet.rows[1][-1] = "Invited"
             run(Sheet(worksheet), github, today=date(2026, 11, 27))
             self.assertEqual(members.rows[2][:2], ["1", "dee077"])
-            self.assertEqual(members.rows[3], exempt)
+            self.assertEqual(members.rows[3], empty)
 
         with self.subTest("a dry run does not create the Members tab"):
             worksheet.rows[1][-1] = "Invited"
@@ -374,7 +373,7 @@ class TestValidate(unittest.TestCase):
             self.assertEqual(cells, {"M2": "Pending", "N2": "Revoked"})
             self.assertEqual(self.github.removed, [(settings.MEMBERSHIP_ORG, "dee077")])
             self.assertEqual(
-                written(self.members), {"H2": "2026-11-30", "J2": "access revoked"}
+                written(self.members), {"H2": "2026-11-30", "I2": "access revoked"}
             )
 
         with self.subTest("a pending invitation is cancelled"):
@@ -422,7 +421,7 @@ class TestValidate(unittest.TestCase):
         )
 
         with self.subTest("the review restarts when they join again"):
-            removed = ["", "", "2026-11-30", "", "access revoked", "✅"]
+            removed = ["", "", "2026-11-30", "access revoked", "✅"]
             worksheet = self.decided(["✅", "Accept", "✅", "Invited"])
             member = ["1", "dee077", "Deepanshu Sahu", "d@example.com", "2026-10-01"]
             members = FakeWorksheet(
@@ -441,8 +440,8 @@ class TestValidate(unittest.TestCase):
                     "F2": "",
                     "G2": "",
                     "H2": "",
+                    "I2": "",
                     "J2": "",
-                    "K2": "",
                 },
             )
 

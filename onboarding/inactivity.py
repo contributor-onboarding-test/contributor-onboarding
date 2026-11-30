@@ -12,6 +12,7 @@ from .validate import open_spreadsheet
 OUTCOMES = (
     "active",
     "warned",
+    "warned again",
     "waiting for removal",
     "would remove",
     "removed",
@@ -50,6 +51,12 @@ def review(github, org_id, member, today, remove):
         changes.update(warned=today.isoformat(), email_status=settings.PENDING)
         return "warned", changes
     if (
+        inactive >= settings.WARN_AGAIN_AFTER
+        and (warned - last).days < settings.WARN_AGAIN_AFTER
+    ):
+        changes.update(warned=today.isoformat(), email_status=settings.PENDING)
+        return "warned again", changes
+    if (
         inactive < settings.REMOVE_AFTER
         or (today - warned).days < settings.REMOVE_AFTER_WARNING
     ):
@@ -75,9 +82,6 @@ def run(members, github, today, dry_run=False, remove=False):
     org_id = github.organization_id(settings.GITHUB_ORG)
     for row, member in members.active():
         counts["members"] += 1
-        if member["exempt"].casefold() in ("true", "yes"):
-            counts["exempt"] += 1
-            continue
         try:
             outcome, changes = review(
                 github, org_id, member, today, remove and not dry_run
@@ -117,10 +121,7 @@ def main():
         dry_run=dry_run,
         remove=settings.REMOVE_INACTIVE,
     )
-    print(
-        f"Members: {counts['members']}, exempt: {counts['exempt']}, "
-        f"retry next run: {counts['retry']}"
-    )
+    print(f"Members: {counts['members']}, " f"retry next run: {counts['retry']}")
     for outcome in OUTCOMES:
         print(f"{outcome}: {counts[outcome]}")
     if dry_run:

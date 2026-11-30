@@ -106,12 +106,13 @@ without activity is counted from the day they joined.
 
 - **30 days without activity**: ``Warned on`` is set and the warning email
   is queued. Activity after the warning clears it.
-- **90 days without activity, and at least 30 days after the warning**:
-  the member is removed from the organization, ``Removed on`` is set and
-  the removal email is queued.
-- **Not removed automatically**: owners of the organization, members of
-  other teams, and members with ``Exempt`` checked. ``Note`` explains why
-  a member needs a maintainer's review.
+- **60 days without activity**: ``Warned on`` is set to that day and the
+  warning email is queued again.
+- **90 days without activity, and at least 30 days after the last
+  warning**: the member is removed from the organization, ``Removed on``
+  is set and the removal email is queued.
+- **Not removed automatically**: owners of the organization and members of
+  other teams. ``Note`` explains why a member needs a maintainer's review.
 - **Left the organization**: ``Removed on`` is set, without an email.
 - **GitHub unavailable**: the member is checked again the next week.
 

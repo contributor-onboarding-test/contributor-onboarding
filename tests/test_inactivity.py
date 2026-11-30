@@ -80,6 +80,22 @@ class TestInactivity(unittest.TestCase):
                 },
             )
 
+        with self.subTest("a second warning after 60 days"):
+            counts, cells = self.review(
+                member(joined="2026-09-20", warned="2026-10-25", email_status="✅")
+            )
+            self.assertEqual(counts["warned again"], 1)
+            self.assertEqual(
+                cells, {cell("warned"): "2026-11-26", cell("email_status"): "Pending"}
+            )
+
+        with self.subTest("the second warning is sent once"):
+            counts, cells = self.review(
+                member(joined="2026-09-20", warned="2026-11-20", email_status="✅")
+            )
+            self.assertEqual(counts["waiting for removal"], 1)
+            self.assertEqual(cells, {})
+
         with self.subTest("removal waits 30 days after the warning"):
             counts, cells = self.review(member(warned="2026-11-10"))
             self.assertEqual(counts["waiting for removal"], 1)
@@ -156,12 +172,11 @@ class TestInactivity(unittest.TestCase):
 
     def test_skipped_members(self):
         rows = (
-            member(exempt="TRUE"),
             member(github_id="2", removed="2026-10-01"),
             member(github_id=""),
         )
         counts, cells = self.review(*rows)
-        self.assertEqual(counts, {"members": 1, "exempt": 1})
+        self.assertEqual(counts, {})
         self.assertEqual(cells, {})
 
         with self.subTest("a temporary error is retried next week"):
