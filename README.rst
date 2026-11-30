@@ -151,13 +151,14 @@ secrets:
 
 - ``GOOGLE_SERVICE_ACCOUNT``: the JSON key of a Google service account
   that can edit the Sheet.
-- ``ONBOARDING_APP_ID`` and ``ONBOARDING_APP_PRIVATE_KEY``: a GitHub App
+- ``ONBOARDING_APP_PRIVATE_KEY``: the private key of a GitHub App
   installed on the organization with the Members read and write
   permission, used to check whether applicants are already members, to
   invite accepted ones and to remove inactive ones.
 
 And these variables:
 
+- ``ONBOARDING_APP_ID``: the ID of that GitHub App.
 - ``SHEET_ID``: the ID in the Sheet's URL.
 - ``ONBOARDING_TEAM`` (optional): the team accepted applicants are invited
   to, ``community`` by default. It must exist.
