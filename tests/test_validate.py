@@ -103,8 +103,19 @@ class FakeWorksheet:
     def batch_update(self, values):
         self.updates.extend(values)
 
-    def append_rows(self, rows, value_input_option):
-        self.rows = self.rows + rows
+    @property
+    def row_count(self):
+        return max(len(self.rows), 100)
+
+    def add_rows(self, count):
+        self.rows = self.rows + [[] for _ in range(count)]
+
+    def update(self, values, range_name, value_input_option):
+        start = int(range_name[1:])
+        while len(self.rows) < start + len(values) - 1:
+            self.rows.append([])
+        for offset, values_row in enumerate(values):
+            self.rows[start - 1 + offset] = list(values_row)
 
 
 def written(worksheet):
@@ -300,6 +311,18 @@ class TestValidate(unittest.TestCase):
             worksheet.rows[1][-1] = "Invited"
             run(Sheet(worksheet), github, today=date(2026, 11, 27))
             self.assertEqual(len(members.rows), 2)
+
+        with self.subTest("a member is written below the last member"):
+            exempt = [""] * 8 + ["FALSE"]
+            members.rows = [
+                list(settings.MEMBER_COLUMNS.values()),
+                ["2", "other"] + [""] * 6 + ["FALSE"],
+                *([exempt] * 98),
+            ]
+            worksheet.rows[1][-1] = "Invited"
+            run(Sheet(worksheet), github, today=date(2026, 11, 27))
+            self.assertEqual(members.rows[2][:2], ["1", "dee077"])
+            self.assertEqual(members.rows[3], exempt)
 
         with self.subTest("a dry run does not create the Members tab"):
             worksheet.rows[1][-1] = "Invited"

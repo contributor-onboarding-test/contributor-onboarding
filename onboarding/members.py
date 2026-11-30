@@ -77,6 +77,17 @@ class Members:
             if self._cell(row, "github_id") and not self._cell(row, "removed"):
                 yield row, {key: self._cell(row, key) for key in self.columns}
 
+    def _next_row(self):
+        exempt = self.columns["exempt"]
+        used = [
+            number
+            for number, values in enumerate(self.rows, 1)
+            if any(
+                value.strip() for index, value in enumerate(values) if index != exempt
+            )
+        ]
+        return max(used, default=1) + 1
+
     def set(self, row, key, value):
         self.values.append(
             {"range": rowcol_to_a1(row, self.columns[key] + 1), "values": [[value]]}
@@ -90,7 +101,11 @@ class Members:
             self.worksheet = open_members(spreadsheet, create=True)
         if self.new_rows:
             rows = self.new_rows if self.rows else [self.header] + self.new_rows
+            start = self._next_row() if self.rows else 1
+            end = start + len(rows) - 1
+            if end > self.worksheet.row_count:
+                self.worksheet.add_rows(end - self.worksheet.row_count)
             # Kept as typed: Sheets would turn the dates into numbers.
-            self.worksheet.append_rows(rows, value_input_option="RAW")
+            self.worksheet.update(rows, f"A{start}", value_input_option="RAW")
         if self.values:
             self.worksheet.batch_update(self.values)
